@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TERMINAL: TACTICAL VIEW</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            /* Зміна палітри з синьо-зеленої на Бурштинову (Amber) */
+            --main-color: #ffb000;
+            --dim-color: #594000;
+            --bg-color: #1a1a1a;
+            --black-base: #000000;
+            --alert-color: #ff3300;
+            --scan-line: rgba(18, 16, 16, 0.5);
+        }
+
+        body {
+            background-color: var(--black-base);
+            color: var(--main-color);
+            font-family: 'Share Tech Mono', monospace; /* Моноширинний шрифт */
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+        }
+
+        /* Ефект старого CRT монітора */
+        body::after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 10;
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+        }
+
+        /* Ліва панель керування */
+        .sidebar {
+            width: 300px;
+            background: #111;
+            border-right: 2px solid var(--main-color);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            box-shadow: 5px 0 15px rgba(255, 176, 0, 0.1);
+            z-index: 2;
+        }
+
+        .brand-header {
+            border: 1px solid var(--main-color);
+            padding: 10px;
+            text-align: center;
+            font-size: 1.2rem;
+            letter-spacing: 2px;
+            margin-bottom: 20px;
+            background: rgba(255, 176, 0, 0.1);
+        }
+
+        /* Основна зона радару */
+        .main-view {
+            flex-grow: 1;
+            position: relative;
+            background: radial-gradient(circle, #222 0%, #000 100%);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .status-bar-top {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 20px;
+            border-bottom: 1px dashed var(--dim-color);
+            font-size: 0.9rem;
+        }
+
+        #viz-container {
+            flex-grow: 1;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Стилізація карток статистики */
+        .data-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .data-box {
+            border: 1px solid var(--dim-color);
+            padding: 8px;
+        }
+
+        .data-label {
+            font-size: 0.7rem;
+            color: var(--main-color);
+            opacity: 0.7;
+        }
+
+        .data-val {
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+
+        /* Стилізація форми */
+        .input-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            font-size: 0.8rem;
+            margin-bottom: 5px;
+        }
+
+        input {
+            width: 100%;
+            background: #000;
+            border: 1px solid var(--main-color);
+            color: var(--main-color);
+            padding: 8px;
+            font-family: inherit;
+            box-sizing: border-box;
+        }
+
+        input:focus {
+            outline: none;
+            background: var(--dim-color);
+        }
+
+        /* Кнопка в стилі ретро */
+        .action-btn {
+            background: var(--main-color);
+            color: #000;
+            border: none;
+            padding: 12px;
+            font-family: inherit;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            margin-top: 10px;
+        }
+
+        .action-btn:hover {
+            background: #ffe082;
+        }
+
+        .action-btn:disabled {
+            background: var(--dim-color);
+            cursor: wait;
+        }
+
+        .connection-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background-color: var(--dim-color);
+            margin-right: 5px;
+        }
+        
+        .connected { background-color: var(--main-color); box-shadow: 0 0 10px var(--main-color); }
+        .error { background-color: var(--alert-color); box-shadow: 0 0 10px var(--alert-color); }
+
+        .log-window {
+            margin-top: auto;
+            font-size: 0.7rem;
+            border-top: 1px solid var(--dim-color);
+            padding-top: 10px;
+            opacity: 0.6;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="brand-header">
+            [ RADAR_OP_TERM ]<br>
+            v.2.0.4
+        </div>
+
+        <div class="data-grid">
+            <div class="data-box">
+                <div class="data-label">CONTACTS</div>
+                <div class="data-val" id="disp-targets">0</div>
+            </div>
+            <div class="data-box">
+                <div class="data-label">AZIMUTH</div>
+                <div class="data-val" id="disp-angle">0°</div>
+            </div>
+            <div class="data-box">
+                <div class="data-label">RX PACKETS</div>
+                <div class="data-val" id="disp-packets">0</div>
+            </div>
+            <div class="data-box">
+                <div class="data-label">REFRESH</div>
+                <div class="data-val" id="disp-fps">0</div>
+            </div>
+        </div>
+
+        <hr style="border-color: var(--dim-color); width: 100%;">
+
+        <div class="settings-area">
+            <div class="input-group">
+                <label>SAMPLES / ROTATION</label>
+                <input type="number" id="cfg-measurements" value="360">
+            </div>
+            <div class="input-group">
+                <label>ANTENNA RPM</label>
+                <input type="number" id="cfg-rpm" value="60">
+            </div>
+            <div class="input-group">
+                <label>OBJ SPEED (km/h)</label>
+                <input type="number" id="cfg-speed" value="100">
+            </div>
+
+            <button class="action-btn" onclick="pushConfig()">UPLOAD PARAMS</button>
+        </div>
+
+        <div class="log-window">
+            > SYSTEM READY<br>
+            > WAITING FOR STREAM...
+        </div>
+    </div>
+
+    <div class="main-view">
+        <div class="status-bar-top">
+            <span id="sys-status"><span class="connection-dot" id="conn-dot"></span> <span id="conn-text">STANDBY</span></span>
+            <span>DATA LINK: WS://LOCALHOST:4000</span>
+        </div>
+        <div id="viz-container"></div>
+    </div>
+
+    <script>
+        /**
+         * System Constants
+         */
+        const C_LIGHT = 300000; // Speed of light km/s
+        const NET_WS = 'ws://localhost:4000';
+        const NET_API = 'http://localhost:4000/config';
+
+        // State variables
+        let wsClient = null;
+        let packetCounter = 0;
+        let lastFrameTime = Date.now();
+        let frameTicks = 0;
+
+        // Data buffer for visualization
+        const buffer = {
+            theta: [],
+            r: [],
+            strength: []
+        };
+
+        /**
+         * Initialize Plotly with "Tactical" styling
+         */
+        function bootGraphics() {
+            const plotConfig = {
+                polar: {
+                    bgcolor: '#000000',
+                    radialaxis: {
+                        visible: true,
+                        range: [0, 200],
+                        showline: false,
+                        tickcolor: '#594000', // Dim amber
+                        tickfont: { color: '#594000' },
+                        gridcolor: '#332200'
+                    },
+                    angularaxis: {
+                        tickcolor: '#594000',
+                        tickfont: { color: '#594000' },
+                        gridcolor: '#332200',
+                        rotation: 90, // Rotate start point
+                        direction: 'clockwise'
+                    }
+                },
+                paper_bgcolor: 'rgba(0,0,0,0)',
+                plot_bgcolor: '#000000',
+                margin: { t: 30, b: 30, l: 30, r: 30 },
+                showlegend: false
+            };
+
+            const initialTrace = {
+                type: 'scatterpolar',
+                mode: 'markers',
+                r: [],
+                theta: [],
+                marker: {
+                    // Changed from circle to square for difference
+                    symbol: 'square-open', 
+                    size: 8,
+                    color: [],
+                    colorscale: [
+                        [0, 'rgba(255, 176, 0, 0.1)'], 
+                        [1, 'rgba(255, 176, 0, 1)']
+                    ],
+                    line: {
+                        color: '#ffb000',
+                        width: 1
+                    }
+                }
+            };
+
+            Plotly.newPlot('viz-container', [initialTrace], plotConfig, {
+                displayModeBar: false,
+                responsive: true
+            });
+        }
+
+        /**
+         * Convert time delay to distance
+         * d = (c * t) / 2
+         */
+        const computeRange = (timeSec) => (C_LIGHT * timeSec) / 2;
+
+        /**
+         * Handle incoming stream data
+         */
+        function processStream(angle, echoes) {
+            if (!echoes || !echoes.length) return;
+
+            const tAngles = [];
+            const tRanges = [];
+            const tPowers = [];
+
+            echoes.forEach(e => {
+                const rng = computeRange(e.time);
+                if (rng <= 200) {
+                    tAngles.push(angle);
+                    tRanges.push(rng);
+                    tPowers.push(e.power);
+                }
+            });
+
+            // Maintain circular buffer logic but slightly different implementation
+            const MAX_POINTS = 800; // Different buffer size
+            
+            // Add new points
+            buffer.theta = buffer.theta.concat(tAngles);
+            buffer.r = buffer.r.concat(tRanges);
+            buffer.strength = buffer.strength.concat(tPowers);
+
+            // Trim old points
+            if (buffer.theta.length > MAX_POINTS) {
+                const cut = buffer.theta.length - MAX_POINTS;
+                buffer.theta.splice(0, cut);
+                buffer.r.splice(0, cut);
+                buffer.strength.splice(0, cut);
+            }
+
+            // Repaint
+            Plotly.restyle('viz-container', {
+                r: [buffer.r],
+                theta: [buffer.theta],
+                'marker.color': [buffer.strength]
+            });
+
+            // Update UI Counters
+            document.getElementById('disp-targets').innerText = echoes.length;
+            document.getElementById('disp-angle').innerText = Math.floor(angle);
+            
+            calcFps();
+        }
+
+        function calcFps() {
+            frameTicks++;
+            const now = Date.now();
+            if (now - lastFrameTime >= 1000) {
+                document.getElementById('disp-fps').innerText = frameTicks;
+                frameTicks = 0;
+                lastFrameTime = now;
+            }
+        }
+
+        /**
+         * Network Logic
+         */
+        function initNet() {
+            setStatus('SEARCHING CARRIER...', false);
+            
+            wsClient = new WebSocket(NET_WS);
+
+            wsClient.onopen = () => {
+                setStatus('LINK ESTABLISHED', true);
+                console.log('[SYS] Net connected');
+            };
+
+            wsClient.onmessage = (evt) => {
+                try {
+                    const payload = JSON.parse(evt.data);
+                    packetCounter++;
+                    document.getElementById('disp-packets').innerText = packetCounter;
+
+                    if (payload.scanAngle !== undefined) {
+                        processStream(payload.scanAngle, payload.echoResponses);
+                    }
+                } catch (e) {
+                    console.error('[ERR] Parse fail', e);
+                }
+            };
+
+            wsClient.onclose = () => {
+                setStatus('LINK LOST. RETRYING...', false);
+                setTimeout(initNet, 2500);
+            };
+
+            wsClient.onerror = () => {
+                setStatus('NET ERROR', false);
+            };
+        }
+
+        function setStatus(msg, isOk) {
+            document.getElementById('conn-text').innerText = msg;
+            const dot = document.getElementById('conn-dot');
+            dot.className = 'connection-dot ' + (isOk ? 'connected' : 'error');
+        }
+
+        /**
+         * Send Config to Server
+         */
+        async function pushConfig() {
+            const btn = document.querySelector('button');
+            const originalText = btn.innerText;
+            btn.disabled = true;
+            btn.innerText = 'UPLOADING...';
+
+            const payload = {
+                measurementsPerRotation: Number(document.getElementById('cfg-measurements').value),
+                rotationSpeed: Number(document.getElementById('cfg-rpm').value),
+                targetSpeed: Number(document.getElementById('cfg-speed').value)
+            };
+
+            try {
+                const req = await fetch(NET_API, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (req.ok) {
+                    btn.innerText = 'ACKNOWLEDGED';
+                } else {
+                    btn.innerText = 'REJECTED';
+                }
+            } catch (e) {
+                btn.innerText = 'TX ERROR';
+                console.error(e);
+            }
+
+            setTimeout(() => {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }, 2000);
+        }
+
+        // Boot sequence
+        window.addEventListener('load', () => {
+            bootGraphics();
+            initNet();
+        });
+
+    </script>
+</body>
+</html>
